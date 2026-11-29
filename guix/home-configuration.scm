@@ -15,12 +15,15 @@
 (use-modules (gnu home)
              (noonker home emacs)
              (noonker home hydroxide)
+             (noonker home borgmatic)
              (noonker home theme)
              (noonker home pw-autoconnect)
+             (noonker home norns-lid)
              (noonker home git-repos)
              ;; ~/git/norns-guix (on the load path via the Makefile)
              (norns-guix home services norns)
              (noonker packages wine)
+             (noonker packages carla)
              (noonker packages serialosc)
              (noonker packages renoise)
              (noonker packages tidalcycles)
@@ -30,6 +33,8 @@
              (noonker packages emacs)
              (noonker packages saleae-logic)
              (noonker packages bliss)
+             (noonker packages grandorgue)
+             (noonker packages ghidra)
              (gnu packages)
              (gnu services)
              (gnu home services)
@@ -103,7 +108,13 @@
   (append
    (list serialosc renoise tidalcycles sclang-lsp-proxy saleae-logic deck-notify
          ;; github.com/noonker/bliss and emacs-bliss, pinned in (noonker packages bliss).
-         bliss emacs-bliss)
+         bliss emacs-bliss
+         ;; Carla 2.6 with a 3 min plugin-scan timeout (Omnisphere needs ~30 s).
+         carla-patient
+         ;; Pipe organ simulator, (noonker packages grandorgue).
+         grandorgue
+         ;; Prebuilt release zip, (noonker packages ghidra).
+         ghidra)
    %my-emacs-packages
    (specifications->packages (list
 					;; Niri / Wayland
@@ -282,10 +293,11 @@
 
 					;; Audio
 					"alsa-utils"
-					"carla"
 					"liblo"          ;oscsend, oscdump
 					"pd"             ;Pure Data
+					"orca-music"     ;ORCΛ livecoding sequencer (orca-c)
 					"qpwgraph"
+					"zenity"         ;VCV Rack dialogs (osdialog); crashes without it
 					"sox"            ;4deck tests
 					"aubio"          ;aubioonset, for 4deck's BPM analysis
 					"supercollider"
@@ -304,7 +316,9 @@
 					"gdk-pixbuf"
 					;;"glib"
 					"gtk+"
-					"libglvnd"
+					;; No "libglvnd": Guix mesa is built without libGLX_mesa, so glvnd's
+					;; libGL.so.1 has no vendor and GLX fails ("No GLXFBConfigs").
+					;; Let mesa's own libGL.so.1 win in profile/lib (VCV Rack etc.).
 					"libice"          ;Vital
 					"libsm"           ;Vital
 					"libx11"
@@ -331,6 +345,10 @@
 					"lilypond"
 					"texlive-scheme-full"
 
+					;; Backups
+					"borg"
+					"borgmatic"
+
 					;; Networking
 					"bind:utils"
 					"bluez"
@@ -349,6 +367,11 @@
 					"pinentry"
 					"pwgen"
 					"radare2"
+					"iaito"          ;radare2 GUI
+					"imhex"
+					"gdb"
+					"ltrace"
+					"valgrind"
 
 					;; Fonts
 					"font-awesome"
@@ -385,6 +408,10 @@
 					;; Services
 					"hydroxide"
 
+					;; Local AI
+					"whisper-cpp"    ;backend for emacs-whisper-el
+					"llama-cpp"
+
 					;; Virtualization
 					"kubectl"
 					"qemu"
@@ -405,11 +432,12 @@
    pw-autoconnect-daemon-service
    pw-autoconnect-renoise-daemon-service
    pw-autoconnect-m8-daemon-service
-   pw-autoconnect-m8-crone-daemon-service
+   pw-autoconnect-crone-default-daemon-service
    ;; norns without Docker: herd start norns / herd stop norns.
    (service home-norns-service-type
             (home-norns-configuration
              (sc-extensions (list sc3-plugins))))
+   norns-lid-inhibit-service
    (simple-service 'my-font-packages
                    home-profile-service-type
                    (list my-comic-code-font
@@ -462,6 +490,7 @@
 	      ("xdg-desktop-portal/portals.conf" ,(local-file (dotfile "guix/configs/portals.conf")))
 	      ("kitty/kitty.conf" ,(local-file (dotfile "guix/configs/kitty.conf")))
 	      ("SuperCollider/startup.scd" ,(local-file (dotfile "guix/configs/supercollider-startup.scd")))
+	      ("borgmatic/config.yaml"    ,(local-file (dotfile "guix/configs/borgmatic.yaml")))
 	      ))
    ;; Expose sc3-plugins to scsynth/sclang by symlinking the package's
    ;; SC3plugins tree into the user's SuperCollider Extensions directory,
@@ -482,7 +511,7 @@
                    home-files-service-type
                    (list
                     `(".vst/carla.vst"
-                      ,(file-append (specification->package "carla")
+                      ,(file-append carla-patient
                                     "/lib/vst/carla.vst"))))
    (service home-gpg-agent-service-type
             (home-gpg-agent-configuration
@@ -518,6 +547,7 @@
                      ;; pipewire without needing the `pw-jack` wrapper.
                      ("LD_LIBRARY_PATH" . "$HOME/.guix-home/profile/lib/pipewire-0.3/jack${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
                      ("PATH" . "$HOME/bin:$HOME/.npm-global/bin:$PATH")))
+   borgmatic-backup-service
    (service home-bash-service-type
             (home-bash-configuration
              (aliases '(("grep" . "grep --color=auto") ("ll" . "ls -l")

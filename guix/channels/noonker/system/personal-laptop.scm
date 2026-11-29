@@ -134,7 +134,15 @@
     (list "quiet"
           ;; Prevent the DVB-T driver from claiming RTL2832-based SDR
           ;; dongles so op25 (and other SDR tools) can open them.
-          "modprobe.blacklist=dvb_usb_rtl28xxu,rtl2832,rtl2830,rtl2838")
+          "modprobe.blacklist=dvb_usb_rtl28xxu,rtl2832,rtl2830,rtl2838"
+          ;; mt7921e PCIe ASPM causes multi-second latency spikes and
+          ;; packet loss on the WiFi link (see wifi-powersave.conf
+          ;; below for the 802.11 side of the same problem).
+          "mt7921e.disable_aspm=1"
+          ;; Without a regdomain the card sits in world mode "00":
+          ;; capped tx power and passive-scan-only 5 GHz channels,
+          ;; which hurts roaming. APs abroad still override this.
+          "cfg80211.ieee80211_regdom=US")
     %default-kernel-arguments))
   (initrd microcode-initrd)
   (firmware (list linux-firmware))
@@ -145,7 +153,7 @@
                   (comment "Person")
                   (group "users")
                   (home-directory "/home/person")
-                  (supplementary-groups '("realtime" "wheel" "netdev" "audio" "input" "video" "dialout")))
+                  (supplementary-groups '("realtime" "wheel" "netdev" "audio" "input" "video" "dialout" "kvm")))
 		;; Norns-Desktop Account
 		(user-account
 		 (name "we")
@@ -278,7 +286,14 @@
 		    (extra-configuration-files
 		     `(("rc-manager.conf"
 			,(plain-file "rc-manager.conf"
-				     "[main]\nrc-manager=file\n"))))))
+				     "[main]\nrc-manager=file\n"))
+		       ;; mt7921e (MT7922) WiFi power saving makes the
+		       ;; 4-way handshake time out; NM reads that as a
+		       ;; wrong password, prompts for secrets and blocks
+		       ;; autoconnect. 2 = disable.
+		       ("wifi-powersave.conf"
+			,(plain-file "wifi-powersave.conf"
+				     "[connection]\nwifi.powersave=2\n"))))))
 		 (guix-service-type config =>
 		   (guix-configuration
 		    (inherit config)

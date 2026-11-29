@@ -1,0 +1,46 @@
+# BorgBase backup configuration for ~/Music
+# See: https://docs.borgbase.com/setup/borg/
+#
+# SETUP STEPS:
+#   1. Add ~/.ssh/id_ed25519.pub (or your preferred key) to BorgBase →
+#      Account → SSH Keys.
+#   2. Create a repository on BorgBase. Copy the "SSH clone URL" here:
+#      e.g. ssh://xxxx@xxxx.repo.borgbase.com/./repo
+#   3. Store the passphrase in pass:
+#        pass insert borgbase/music-passphrase
+#   4. Test SSH connectivity:
+#        ssh -T xxxx@xxxx.repo.borgbase.com
+#   5. Initialise the repo (run once):
+#        borgmatic init --encryption repokey-blake2
+
+source_directories:
+    - ~/Music
+
+repositories:
+    - path: ${BORGBASE_MUSIC_REPO}
+      label: borgbase-music
+
+encryption_passcommand: pass show Home/music-backup
+
+compression: lz4
+
+archive_name_format: '{hostname}-music-{now}'
+
+keep_daily: 7
+keep_weekly: 4
+keep_monthly: 6
+
+checks:
+    - name: repository
+      frequency: 2 weeks
+    - name: archives
+      frequency: 4 weeks
+
+before_backup:
+    - echo "Starting borgmatic backup of ~/Music"
+
+after_backup:
+    - echo "Borgmatic backup complete"
+
+on_error:
+    - echo "Borgmatic backup FAILED — check ~/.local/var/log/borgmatic.log"

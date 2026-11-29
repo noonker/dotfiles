@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Keep crone's main stereo out (output_1/2) wired to the default sink, and
+# only to it: links from those ports to any other sink are dropped, so
+# changing the default output moves crone along with it.
+# crone:output_3+ (softcut etc.) are left alone.
+set -u
+
+export PATH="$HOME/.guix-home/profile/bin:$PATH"
+
+SINK_FALLBACK="alsa_output.pci-0000_c1_00.6.analog-stereo"
+
+default_sink() {
+  local s
+  s=$(pactl get-default-sink 2>/dev/null) || s=""
+  if [ -z "$s" ] || ! pw-link -i 2>/dev/null | grep -q "^${s}:playback_FL$"; then
+    s="$SINK_FALLBACK"
+  fi
+  printf '%s' "$s"
+}
+
+# Print the input ports crone:$1 currently feeds, one per line.
+crone_targets() {
+  pw-link -l 2>/dev/null | awk -v port="crone:$1" '
+    /^[^ ]/            { cur = $0; next }
+    cur == port && /\|->/ { sub(/^ *\|-> */, ""); print }
+  '
+}
+
+# Only call pw-link when something actually needs changing: each pw-link
+# run is a short-lived PipeWire client, and this runs on a timer as well
+# as on graph changes.
+wire() {
+  local out=$1 want=$2 have t
+  have=$(crone_targets "$out")
+  if ! grep -qxF "$want" <<<"$have"; then
+    pw-link "crone:$out" "$want" >/dev/null 2>&1 || true
+  fi
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    case "$t" in
+      "$want") ;;
+      *:playback_*) pw-link -d "crone:$out" "$t" >/dev/null 2>&1 || true ;;
+    esac
+  done <<<"$have"
+}
+
+reconnect() {
+  pw-link -o 2>/dev/null | grep -qx 'crone:output_1' || return 0
+  local sink
+  sink=$(default_sink)
+  wire output_1 "${sink}:playback_FL"
+  wire output_2 "${sink}:playback_FR"
+}
+
+reconnect
+
+# React to Node add/remove (see pw-autoconnect-deluge-carla for why only
+# those, and why debounced), and re-check every 5 s anyway: a change of
+# default sink is a metadata update, not a node event.
+pw-mon 2>/dev/null \
+  | awk '
+      /^(added|removed):/   { ev=$1; next }
+      ev && /PipeWire:Interface:Node / { print ev; fflush(); ev="" }
+    ' \
+  | while :; do
+      IFS= read -r -t 5 _
+      rc=$?
+      if [ "$rc" -eq 0 ]; then
+        while IFS= read -r -t 0.5 _; do :; done
+      elif [ "$rc" -le 128 ]; then
+        break   # pw-mon went away (PipeWire restarted); shepherd respawns us
+      fi
+      reconnect
+    done

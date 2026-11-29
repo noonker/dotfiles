@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=VCV Rack 2 Pro
+GenericName=Virtual Modular Synthesizer
+Comment=Eurorack-style modular synthesizer
+# Rack's RPATH is "." (patched), so it must start in its own directory
+# to find libRack.so; Path= sets the working directory.
+Path=/home/person/.local/share/VCV/Rack2Pro
+Exec=/home/person/.local/share/VCV/Rack2Pro/Rack %f
+Icon=/home/person/.local/share/VCV/Rack2Pro/res/icon.png
+Terminal=false
+Type=Application
+Version=1.0
+Categories=AudioVideo;Audio;Music;
+MimeType=application/x-vcv-rack-patch;

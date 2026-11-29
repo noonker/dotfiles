@@ -5,7 +5,7 @@
   #:export (pw-autoconnect-daemon-service
             pw-autoconnect-renoise-daemon-service
             pw-autoconnect-m8-daemon-service
-            pw-autoconnect-m8-crone-daemon-service))
+            pw-autoconnect-crone-default-daemon-service))
 
 (define (pw-autoconnect-service name script-basename doc)
   (shepherd-service
@@ -45,10 +45,10 @@
                          "pw-autoconnect-m8-carla"
                          "Auto-link M8 MIDI 1 -> Carla events-in and Carla audio-out -> M8 analog-stereo."))))
 
-(define pw-autoconnect-m8-crone-daemon-service
-  (simple-service 'pw-autoconnect-m8-crone-daemon
+(define pw-autoconnect-crone-default-daemon-service
+  (simple-service 'pw-autoconnect-crone-default-daemon
                   home-shepherd-service-type
                   (list (pw-autoconnect-service
-                         'pw-autoconnect-m8-crone
-                         "pw-autoconnect-m8-crone"
-                         "Auto-link M8 audio+MIDI <-> crone/matron (norns-desktop)."))))
+                         'pw-autoconnect-crone-default
+                         "pw-autoconnect-crone-default"
+                         "Keep crone's main out (output_1/2) on the default sink (norns-desktop)."))))

@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+# Make JUCE 8 Windows plugins (Omnisphere 3 etc.) work under Wine/yabridge.
+#
+# JUCE 8 breaks under Wine in two ways:
+#
+#   1. Startup hang. JUCE's VBlank thread loops on IDXGIOutput::WaitForVBlank,
+#      which is a failing stub in Wine's dxgi, and never checks its exit flag.
+#      The message thread then waits on it forever.
+#      Fix: DXVK's dxgi/d3d11 for the programs that host JUCE 8 code.
+#
+#   2. Black/blank windows. JUCE 8 draws opaque windows with Direct2D through
+#      IDXGIFactory2::CreateSwapChainForComposition, which neither Wine nor DXVK
+#      implement, and it has no fallback.
+#      Fix: binary-patch the binary so new windows use JUCE's own
+#      "Software Renderer" (GDI) instead of Direct2D: the contextDescriptors
+#      table entry for Direct2D is pointed at the software renderer, and any
+#      inlined direct call to the Direct2D constructor is redirected.
+#
+# Also pins Omnisphere's standalone audio output to stereo. Without
+# audioDeviceOutChans, JUCE asks winepulse for 32 channels and fails with
+# "Error opening audio device".
+#
+# Everything is idempotent: re-run it after a plugin update (updates replace
+# the patched binaries). Originals are backed up to
+#   $WINEPREFIX/drive_c/juce8-wine-backup/
+#
+# Usage:
+#   fix-juce8-wine                 # DXVK + overrides + patch the default list
+#   fix-juce8-wine FILE ...        # also patch these JUCE 8 .vst3/.dll/.exe files
+#   fix-juce8-wine --scan          # list JUCE 8 binaries under Common Files/VST3
+#   fix-juce8-wine --dry-run ...   # show what would change, change nothing
+
+set -euo pipefail
+
+PREFIX="${WINEPREFIX:-$HOME/.wine}"
+C="$PREFIX/drive_c"
+BACKUP="$C/juce8-wine-backup"
+
+DXVK_VERSION=3.1.1
+DXVK_SHA256=40565b4a724aadc4433fa4e010b4b23916d9b1f1baeee64e17186db94f54e608
+DXVK_URL="https://github.com/doitsujin/dxvk/releases/download/v$DXVK_VERSION/dxvk-$DXVK_VERSION.tar.gz"
+DXVK_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/dxvk/dxvk-$DXVK_VERSION"
+DXVK_DLLS=(dxgi d3d11 d3d10core)
+
+# Programs whose Windows image name gets the DXVK override. Wine keys
+# AppDefaults on the executable's file name, which for the winelib yabridge
+# hosts is "*.exe.so"; the plain ".exe" names are included for safety.
+DXVK_APPS=(
+    Omnisphere.exe
+    yabridge-host.exe yabridge-host.exe.so
+    yabridge-group.exe yabridge-group.exe.so
+)
+
+DEFAULT_TARGETS=(
+    "$C/ProgramData/Spectrasonics/Omnisphere.exe"
+    "$C/ProgramData/Spectrasonics/plug-ins/64bit/Omnisphere.vst3/Contents/x86_64-win/Omnisphere.vst3"
+    "$C/ProgramData/Spectrasonics/plug-ins/64bit/FX-Omnisphere.vst3/Contents/x86_64-win/FX-Omnisphere.vst3"
+    "$C/Program Files/Common Files/VST3/Omnisphere.vst3/Contents/x86_64-win/Omnisphere.vst3"
+    "$C/Program Files/Common Files/VST3/FX-Omnisphere.vst3/Contents/x86_64-win/FX-Omnisphere.vst3"
+)
+
+OMNI_SETTINGS="$C/users/$USER/AppData/Roaming/Omnisphere/Omnisphere.settings"
+
+dry=0
+scan=0
+extra=()
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) dry=1 ;;
+        --scan) scan=1 ;;
+        -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) extra+=("$arg") ;;
+    esac
+done
+
+[[ -d "$C" ]] || { echo "error: no Wine prefix at $PREFIX" >&2; exit 1; }
+
+run() { if ((dry)); then echo "  (dry-run) $*"; else "$@"; fi; }
+
+# --- JUCE 8 renderer patcher -------------------------------------------------
+# Exit status: 0 patched (or would patch), 2 already patched, 3 not JUCE 8.
+juce_patch() {
+    python3 -I - "$@" <<'PY'
+import struct, sys
+path, dry = sys.argv[1], sys.argv[2] == "1"
+d = bytearray(open(path, "rb").read())
+if d[:2] != b"MZ":
+    sys.exit(3)
+pe = struct.unpack_from("<I", d, 0x3c)[0]
+nsec = struct.unpack_from("<H", d, pe + 6)[0]
+optsz = struct.unpack_from("<H", d, pe + 20)[0]
+if struct.unpack_from("<H", d, pe + 24)[0] != 0x20b:      # PE32+ only
+    sys.exit(3)
+base = struct.unpack_from("<Q", d, pe + 24 + 24)[0]
+secs = []
+for i in range(nsec):
+    o = pe + 24 + optsz + 40 * i
+    vsz, va, rsz, raw = struct.unpack_from("<IIII", d, o + 8)
+    secs.append((bytes(d[o:o + 8]).rstrip(b"\0"), va, raw, rsz))
+def f2va(off):
+    for _, va, raw, rsz in secs:
+        if raw <= off < raw + rsz:
+            return base + va + off - raw
+def va2f(v):
+    for _, va, raw, rsz in secs:
+        if base + va <= v < base + va + rsz:
+            return v - base - va + raw
+def find_all(needle):
+    i = -1
+    while (i := d.find(needle, i + 1)) >= 0:
+        yield i
+
+table = state = None
+for s in find_all(b"Software Renderer\0"):
+    sw = f2va(s)
+    if sw is None:
+        continue
+    for p in find_all(struct.pack("<Q", sw)):
+        nxt = struct.unpack_from("<Q", d, p + 16)[0]
+        no = va2f(nxt)
+        if no is not None and d[no:no + 9] == b"Direct2D\0":
+            table, state = p, "unpatched"
+        elif nxt == sw and d[p + 8:p + 16] == d[p + 24:p + 32] and state is None:
+            table, state = p, "patched"
+if table is None:
+    sys.exit(3)
+if state == "patched":
+    sys.exit(2)
+
+gdi = struct.unpack_from("<Q", d, table + 8)[0]
+d2d = struct.unpack_from("<Q", d, table + 24)[0]
+d[table + 16:table + 32] = d[table:table + 16]
+
+text = [s for s in secs if s[0] == b".text"]
+n = 0
+if text:
+    _, tva, traw, trsz = text[0]
+    for off in range(traw, traw + trsz - 5):
+        if d[off] in (0xE8, 0xE9):
+            src = base + tva + off - traw
+            if src + 5 + struct.unpack_from("<i", d, off + 1)[0] == d2d:
+                struct.pack_into("<i", d, off + 1, gdi - (src + 5))
+                n += 1
+print(f"    table @ {f2va(table):#x}, {n} inlined call(s) redirected")
+if not dry:
+    open(path, "wb").write(d)
+PY
+}
+
+if ((scan)); then
+    echo "JUCE 8 binaries under Common Files/VST3:"
+    find "$C/Program Files/Common Files/VST3" -type f \( -iname '*.vst3' -o -iname '*.dll' \) -print0 |
+        while IFS= read -r -d '' f; do
+            grep -q -a 'juce_version_8' "$f" 2>/dev/null || continue
+            rc=0; juce_patch "$f" 1 >/dev/null || rc=$?
+            case $rc in 0) s="needs patch" ;; 2) s="patched" ;; *) s="no renderer table" ;; esac
+            echo "  [$s] ${f#"$C/"}"
+        done
+    exit 0
+fi
+
+# --- 1. DXVK ------------------------------------------------------------------
+echo "==> DXVK $DXVK_VERSION"
+if [[ ! -f "$DXVK_CACHE/x64/dxgi.dll" ]] && ((dry)); then
+    echo "  (dry-run) would download $DXVK_URL to $DXVK_CACHE"
+elif [[ ! -f "$DXVK_CACHE/x64/dxgi.dll" ]]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    echo "  downloading $DXVK_URL"
+    curl -fsSL -o "$tmp/dxvk.tar.gz" "$DXVK_URL"
+    echo "$DXVK_SHA256  $tmp/dxvk.tar.gz" | sha256sum -c --quiet -
+    mkdir -p "$(dirname "$DXVK_CACHE")"
+    tar -xzf "$tmp/dxvk.tar.gz" -C "$(dirname "$DXVK_CACHE")"
+fi
+
+sys32="$C/windows/system32"
+for dll in "${DXVK_DLLS[@]}"; do
+    src="$DXVK_CACHE/x64/$dll.dll" dst="$sys32/$dll.dll"
+    if cmp -s "$src" "$dst"; then
+        echo "  $dll.dll: up to date"
+        continue
+    fi
+    if head -c 128 "$dst" 2>/dev/null | grep -q -a 'Wine placeholder DLL'; then
+        run mkdir -p "$BACKUP/system32"
+        [[ -e "$BACKUP/system32/$dll.dll" ]] || run cp "$dst" "$BACKUP/system32/$dll.dll"
+    fi
+    echo "  $dll.dll: installing into system32"
+    run cp "$src" "$dst"
+done
+# Programs without an override keep using Wine's builtin d3d/dxgi.
+
+echo "==> DLL overrides"
+for app in "${DXVK_APPS[@]}"; do
+    for dll in "${DXVK_DLLS[@]}"; do
+        run wine reg add "HKCU\\Software\\Wine\\AppDefaults\\$app\\DllOverrides" \
+            /v "$dll" /t REG_SZ /d native,builtin /f >/dev/null 2>&1
+    done
+    echo "  $app: ${DXVK_DLLS[*]} = native,builtin"
+done
+
+# --- 2. Renderer patch ------------------------------------------------------
+echo "==> JUCE 8 renderer patch"
+for f in "${DEFAULT_TARGETS[@]}" "${extra[@]}"; do
+    short="${f#"$C/"}"
+    if [[ ! -f "$f" ]]; then
+        echo "  skip (missing): $short"
+        continue
+    fi
+    rc=0; out=$(juce_patch "$f" 1) || rc=$?
+    case $rc in
+        2) echo "  already patched: $short"; continue ;;
+        3) echo "  skip (no JUCE 8 renderer table): $short"; continue ;;
+        0) ;;
+        *) echo "  error ($rc): $short" >&2; continue ;;
+    esac
+    sum=$(sha256sum "$f" | cut -c1-12)
+    bak="$BACKUP/$short.$sum.orig"
+    echo "  patching: $short"
+    echo "$out"
+    if ((!dry)); then
+        mkdir -p "$(dirname "$bak")"
+        [[ -e "$bak" ]] || cp "$f" "$bak"
+        juce_patch "$f" 0 >/dev/null
+        echo "    backup: ${bak#"$C/"}"
+    fi
+done
+
+# --- 3. Omnisphere standalone audio --------------------------------------
+echo "==> Omnisphere standalone audio"
+if [[ -f "$OMNI_SETTINGS" ]]; then
+    if grep -q 'audioDeviceOutChans=' "$OMNI_SETTINGS"; then
+        echo "  output channels already set"
+    else
+        echo "  pinning output to stereo (audioDeviceOutChans=\"11\")"
+        if ((!dry)); then
+            mkdir -p "$BACKUP"
+            cp -n "$OMNI_SETTINGS" "$BACKUP/Omnisphere.settings.orig"
+            sed -i 's|<DEVICESETUP |<DEVICESETUP audioDeviceOutChans="11" |' "$OMNI_SETTINGS"
+        fi
+    fi
+else
+    echo "  no settings file yet (run Omnisphere once, then re-run this)"
+fi
+
+echo "done. Restart any DAW/yabridge host that was already running."
