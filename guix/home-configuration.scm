@@ -375,6 +375,8 @@
 
 					;; Fonts
 					"font-awesome"
+					"font-google-roboto"      ;iZotope plugins (Wine) draw their UI in Roboto
+					"font-google-roboto-mono"
 					"font-iosevka"
 					"font-jetbrains-mono"
 					"font-liberation"

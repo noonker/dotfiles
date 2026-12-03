@@ -9,7 +9,8 @@ spawn-at-startup "emacsclient" "-c"
 spawn-at-startup "wl-paste" "--watch" "cliphist" "store"
 spawn-at-startup "waybar"
 spawn-at-startup "udiskie" "--automount" "--notify" "--no-tray"
-spawn-at-startup "xwayland-satellite"
+// No xwayland-satellite here: niri (25.08+) starts its own on demand on :0.
+// A second one ran its own X server on :1 and fought over the clipboard.
 spawn-at-startup "sh" "-c" "sh ~/.config/waybar/idle-lock.sh start"
 // Darkman runs theme-switch as soon as it starts, and that signals deck-notify and
 // waybar, which would kill them if they hadn't installed their handlers yet.

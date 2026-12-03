@@ -199,8 +199,8 @@
       (license #f))))
 
 (define-public emacs-kubel
-  (let ((commit "58d4d3c0f0a3188903831ac11489b6b2da2b8f34")
-        (revision "0"))
+  (let ((commit "04dae8142f9c7553fba4ebadc9a329012c44fcd8")
+        (revision "1"))
     (package
       (name "emacs-kubel")
       (version (git-version "1.0" revision commit))
@@ -212,7 +212,7 @@
                (commit commit)))
          (file-name (git-file-name name version))
          (sha256
-          (base32 "1yafyqmf11ncm8j9zjn3d48d7ck6217dfxzqyrw6y3b6i75sj33v"))))
+          (base32 "1152zwf2g5rxqa72svyz3r5gs5hpgwkad8dfjd8lcz0kdlchn29z"))))
       (build-system emacs-build-system)
       (propagated-inputs
        (list emacs-dash
