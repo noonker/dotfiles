@@ -212,7 +212,7 @@
                (commit commit)))
          (file-name (git-file-name name version))
          (sha256
-          (base32 "1152zwf2g5rxqa72svyz3r5gs5hpgwkad8dfjd8lcz0kdlchn29z"))))
+          (base32 "1g972i3mag0siga2anzdrf9ibb4rrfcrpph6qwfip675jkxdd7nc"))))
       (build-system emacs-build-system)
       (propagated-inputs
        (list emacs-dash

@@ -1872,8 +1872,15 @@ _PORT is ignored."
                           ("Social Media"
                            (("InfoSecExchange" "https://infosec.exchange" "Mastodon")
                             ("HackerNews" "https://news.ycombinator.com/" "hackernews")
-                            )
-                           )))
+                            )									 
+                           )
+													("Music" (("Every Noise" "https://everynoise.com/" "musicfinder")
+																		("Chirp Radio" "https://chirpradio.org" "chirpradio")
+																		("Bandcamp" "https://bandcamp.com" "bandcamp")
+																		("Tincansoup" "https://tincansoup.fm" "tcs")
+																		("SomaFM" "https://somafm.com" "soma radio")
+																		))
+													))
 
 (defun noonker/bookmark-key (bookmark)
   "Return what makes BOOKMARK distinct: its NAME and URL."

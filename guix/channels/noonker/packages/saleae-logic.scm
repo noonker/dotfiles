@@ -22,7 +22,7 @@
 
 (define %saleae-logic-appimage
   (string-append (getenv "HOME")
-                 "/Downloads/Logic-2.4.46-linux-x64.AppImage"))
+                 "/Documents/Logic.AppImage"))
 
 (define-public saleae-logic
   (package
