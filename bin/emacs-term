@@ -1,0 +1,5 @@
+#!/bin/sh
+# emacs-term PROGRAM: run a terminal program in an Emacs frame of its own,
+# titled PROGRAM, which closes when it exits.  The waybar modules use it.
+# Depends: emacsclient; noonker/run-in-terminal in configs/noonker_emacs.org
+exec emacsclient -n -c -F "((name . \"$1\"))" -e "(noonker/run-in-terminal \"$1\")"

@@ -33,9 +33,7 @@
 ;; yellow-green and pink don't work as text, so those roles use darker versions.
 (define %day-palette
   '((pattern . "hatch")
-    (font . "Comic Code") (font-bold . "Comic Code Bold")
-    (font-italic . "Comic Code Italic")
-    (font-bold-italic . "Comic Code Bold Italic")
+    (font . "Comic Code")
     (ui-font . "Comic Code")
     (book-font . "Cardo")
     (paper . "#f7f4e8") (fold . "#575b40") (rule . "#0c121a") (book-ink . "#0c121a")
@@ -64,11 +62,9 @@
 (define %night-palette
   '((pattern . "stars")
     ;; The Fixed cut of Iosevka: every glyph one cell wide and no ligatures, so a
-    ;; line of code looks the same in kitty and Firefox as in Emacs, which doesn't
-    ;; draw them.  It has real bolds and italics, which kitty finds by itself.
-    (font . "Iosevka Fixed") (font-bold . "auto")
-    (font-italic . "auto")
-    (font-bold-italic . "auto")
+    ;; line of code looks the same in Firefox as in Emacs, which doesn't
+    ;; draw them.  It has real bolds and italics.
+    (font . "Iosevka Fixed")
     (ui-font . "Iosevka Fixed")
     (book-font . "Junicode")
     (paper . "#1c1238") (fold . "#05020d") (rule . "#e8c46a") (book-ink . "#e6dff8")
@@ -175,8 +171,7 @@
 
 ;; Template name -> generated file name.
 (define %templates
-  '(("kitty.conf.in" . "kitty.conf")
-    ("waybar.jsonc.in" . "waybar.jsonc")
+  '(("waybar.jsonc.in" . "waybar.jsonc")
     ("waybar.css.in" . "waybar.css")
     ("rofi.rasi.in" . "rofi.rasi")
     ("deck-notify.conf.in" . "deck-notify.conf")

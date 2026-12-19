@@ -87,6 +87,13 @@ window-rule {
 }
 
 window-rule {
+    match app-id="emacs" title="^pulsemixer$"
+    open-floating true
+    default-column-width { fixed 900; }
+    default-window-height { fixed 500; }
+}
+
+window-rule {
     match app-id="nm-connection-editor"
     open-floating true
 }
@@ -129,6 +136,8 @@ binds {
 
     // Terminal / Apps
     Mod+Return { spawn "emacsclient" "-c"; }
+    // Works without the Emacs daemon.
+    Mod+Shift+Return { spawn "foot"; }
     Mod+Backslash { spawn "firefox"; }
 
     // Password Store

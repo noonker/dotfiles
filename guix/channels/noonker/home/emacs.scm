@@ -12,7 +12,7 @@
    (documentation "Run Emacs as a daemon.")
    (start #~(make-forkexec-constructor
              (list #$(file-append
-                      (specification->package "emacs-pgtk")
+                      (specification->package "emacs-next-pgtk")
                       "/bin/emacs")
                    "--fg-daemon")
              #:log-file (string-append
@@ -35,7 +35,7 @@
        (mkdir home)
        (setenv "HOME" home)
        (unless (zero? (system* #$(file-append
-                                  (specification->package "emacs-pgtk")
+                                  (specification->package "emacs-next-pgtk")
                                   "/bin/emacs")
                                "--batch" "-l" "org" "--eval"
                                (format #f "(org-babel-tangle-file ~s)"

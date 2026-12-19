@@ -15,6 +15,7 @@
 (use-modules (gnu home)
              (noonker home emacs)
              (noonker home hydroxide)
+             (noonker home ollama)
              (noonker home borgmatic)
              (noonker home theme)
              (noonker home pw-autoconnect)
@@ -30,11 +31,16 @@
              (noonker packages sc3-plugins)
              (noonker packages sclang-lsp-proxy)
              (noonker packages deck-notify)
+             (noonker packages baku)
+             (noonker packages el-gpu)
              (noonker packages emacs)
              (noonker packages saleae-logic)
+             (noonker packages audiothing)
+             (noonker packages bitwig)
              (noonker packages bliss)
              (noonker packages grandorgue)
              (noonker packages ghidra)
+             (noonker packages ollama)
              (gnu packages)
              (gnu services)
              (gnu home services)
@@ -107,6 +113,10 @@
  (packages
   (append
    (list serialosc renoise tidalcycles sclang-lsp-proxy saleae-logic deck-notify
+         ;; AudioThing Plugin Manager AppImage, (noonker packages audiothing).
+         audiothing-plugin-manager
+         ;; Bitwig Studio .deb from ~/Documents, (noonker packages bitwig).
+         bitwig-studio
          ;; github.com/noonker/bliss and emacs-bliss, pinned in (noonker packages bliss).
          bliss emacs-bliss
          ;; Carla 2.6 with a 3 min plugin-scan timeout (Omnisphere needs ~30 s).
@@ -114,7 +124,13 @@
          ;; Pipe organ simulator, (noonker packages grandorgue).
          grandorgue
          ;; Prebuilt release zip, (noonker packages ghidra).
-         ghidra)
+         ghidra
+         ;; Headless Blender for agents, upstream release, (noonker packages baku).
+         baku
+         ;; Emacs graphics demos, built from ~/Documents, (noonker packages el-gpu).
+         el-gpu
+         ;; Upstream release, Vulkan on the iGPU, (noonker packages ollama).
+         ollama-bin)
    %my-emacs-packages
    (specifications->packages (list
 					;; Niri / Wayland
@@ -122,12 +138,13 @@
 					"brightnessctl"
 					"cliphist"
 					"darkman"
+					"foot"             ;terminal for when Emacs is down
 					"grim"
-					"kitty"
 					"network-manager-applet"
 					"niri"
 					"pavucontrol"
 					"playerctl"
+					"pulsemixer"
 					"polkit-gnome"
 					"rofi"
 					"rofi-pass"
@@ -193,7 +210,7 @@
 					"aspell"
 					"aspell-dict-en"
 					"espeak-ng"
-					"emacs-pgtk"
+					"emacs-next-pgtk"
 					"tree-sitter-lua"
 					"tree-sitter-rust"
 					"emacs-ag"
@@ -431,6 +448,7 @@
    (service home-dbus-service-type)
    emacs-daemon-service
    hydroxide-daemon-service
+   ollama-daemon-service
    pw-autoconnect-daemon-service
    pw-autoconnect-renoise-daemon-service
    pw-autoconnect-m8-daemon-service
@@ -463,6 +481,20 @@
                     `(".emacs"      ,(emacs-init-file
                                       (local-file (dotfile "configs/noonker_emacs.org"))))
                     ))
+   ;; One link per skill: Claude Code only finds ~/.claude/skills/NAME/SKILL.md,
+   ;; not skills nested any deeper.
+   (simple-service 'my-claude-skills
+                   home-files-service-type
+                   (let ((root "/home/person/git/llm/skills"))
+                     (map (lambda (name)
+                            (list (string-append ".claude/skills/" name)
+                                  (local-file (string-append root "/" name)
+                                              (string-append "claude-skill-" name)
+                                              #:recursive? #t)))
+                          (scandir root
+                                   (lambda (name)
+                                     (file-exists? (string-append root "/" name
+                                                                  "/SKILL.md")))))))
    (service home-git-repos-service-type
          (home-git-repos-configuration
           (directory "~/git")
@@ -490,7 +522,6 @@
 	      ("containers/policy.json" ,(local-file (dotfile "guix/configs/podman_policy.json")))
 	      ("guix/channels.scm" ,(local-file (dotfile "guix/configs/guix_channels")))
 	      ("xdg-desktop-portal/portals.conf" ,(local-file (dotfile "guix/configs/portals.conf")))
-	      ("kitty/kitty.conf" ,(local-file (dotfile "guix/configs/kitty.conf")))
 	      ("SuperCollider/startup.scd" ,(local-file (dotfile "guix/configs/supercollider-startup.scd")))
 	      ("borgmatic/config.yaml"    ,(local-file (dotfile "guix/configs/borgmatic.yaml")))
 	      ))
@@ -518,9 +549,16 @@
    (service home-gpg-agent-service-type
             (home-gpg-agent-configuration
              (pinentry-program
-              (file-append (specification->package "pinentry") "/bin/pinentry"))
+              ;; Wayland-native; pinentry-gtk-2 never shows up under
+              ;; xwayland-satellite on niri and hangs gpg-agent.
+              (file-append (specification->package "pinentry-rofi")
+                           "/bin/pinentry-rofi"))
              (default-cache-ttl 14400)
-             (max-cache-ttl 14400)))
+             (max-cache-ttl 14400)
+             ;; No pinentry-timeout: pinentry-rofi 3.0.0 answers SETTIMEOUT
+             ;; with ERR 275 and then never sends OK again, deadlocking
+             ;; gpg-agent.
+             ))
    ;; Written to ~/.profile so they're picked up by the graphical
    ;; session (Niri via the DM) and non-login shells, not just
    ;; bash login shells.
@@ -543,6 +581,11 @@
                      ;; ("DISPLAY" . ":0")
                      ("QT_QPA_PLATFORM" . "xcb")
                      ("ROFI_MEDIA_PLAYER" . "mpv")
+                     ;; JUCE plugins/apps (AudioThing, …) only look for
+                     ;; fonts.conf at FHS paths, so on Guix they find no
+                     ;; fonts and draw blank text.  This ";"-separated
+                     ;; list overrides that lookup.
+                     ("JUCE_FONT_PATH" . "$HOME/.guix-home/profile/share/fonts;$HOME/.guix-profile/share/fonts;/run/current-system/profile/share/fonts")
                      ("XDG_DATA_DIRS" . "$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:$XDG_DATA_DIRS")
                      ;; Make pipewire's libjack shim win over the real libjack
                      ;; so SuperCollider (and other JACK clients) route through

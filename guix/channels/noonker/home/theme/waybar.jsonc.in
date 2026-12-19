@@ -102,19 +102,19 @@
         "format": "%icon-cpu% {usage}%",
         "tooltip": true,
         "interval": 1,
-        "on-click": "kitty -e htop"
+        "on-click": "~/bin/emacs-term htop"
     },
 
     "memory": {
         "format": "%icon-memory% {}%",
         "interval": 1,
-        "on-click": "kitty -e htop"
+        "on-click": "~/bin/emacs-term htop"
     },
 
     "temperature": {
         "critical-threshold": 80,
         "format": "%icon-temperature% {temperatureC}°C",
-        "on-click": "kitty -e s-tui"
+        "on-click": "~/bin/emacs-term s-tui"
     },
 
     "battery": {
@@ -138,7 +138,7 @@
         "format-disconnected": "%icon-offline% Disconnected",
         "format-alt": "{ifname}: {ipaddr}/{cidr}",
         "tooltip-format": "{ifname}: {ipaddr}\n↓ {bandwidthDownOctets}  ↑ {bandwidthUpOctets}",
-        "on-click": "kitty -e nmtui"
+        "on-click": "~/bin/emacs-term nmtui"
     },
 
     "pulseaudio": {
@@ -147,7 +147,7 @@
         "format-bluetooth-muted": "%icon-muted%",
         "format-muted": "%icon-muted%",
         "format-icons": { "default": ["%icon-audio%"] },
-        "on-click": "pavucontrol",
+        "on-click": "~/bin/emacs-term pulsemixer",
         "on-click-right": "pactl set-sink-mute @DEFAULT_SINK@ toggle",
         "on-scroll-up": "pactl set-sink-volume @DEFAULT_SINK@ +2%",
         "on-scroll-down": "pactl set-sink-volume @DEFAULT_SINK@ -2%"

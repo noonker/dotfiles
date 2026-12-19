@@ -1635,6 +1635,60 @@ INITIAL-INPUT can be given as the initial minibuffer input."
       (if (string-empty-p prefix) 'stop prefix))))
 #+end_src
 
+** Ghostel
+A terminal emulator on Ghostty's engine: =M-x ghostel=, or =M-x ghostel-project= for one in the current project.  Guix provides its native module.
+#+begin_src emacs-lisp
+(use-package ghostel
+  :commands (ghostel ghostel-exec ghostel-project)
+  :custom
+  ;; The module ships in the read-only store, so never try to download it.
+  (ghostel-module-auto-install nil))
+
+(use-package evil-ghostel
+  :after (ghostel evil)
+  :hook (ghostel-mode . evil-ghostel-mode))
+
+;; For ~/bin/emacs-term, which waybar's buttons use.
+(defun noonker/run-in-terminal (program)
+  "Run PROGRAM in a terminal filling this frame, which closes when it exits."
+  (let ((frame (selected-frame))
+        (buffer (generate-new-buffer (format "*%s*" program))))
+    (switch-to-buffer buffer)
+    (delete-other-windows)
+    (ghostel-exec buffer program)
+    (setq-local ghostel-query-before-killing nil)
+    (set-frame-parameter frame 'noonker-terminal buffer)
+    (add-hook 'kill-buffer-hook
+              (lambda ()
+                (when (and (frame-live-p frame)
+                           (frame-parameter frame 'noonker-terminal))
+                  (set-frame-parameter frame 'noonker-terminal nil)
+                  (delete-frame frame)))
+              nil t)))
+
+(defun noonker/kill-frame-terminal (frame)
+  "Kill the program that `noonker/run-in-terminal' started in FRAME."
+  (when-let* ((buffer (frame-parameter frame 'noonker-terminal)))
+    (set-frame-parameter frame 'noonker-terminal nil)
+    (when (buffer-live-p buffer)
+      (kill-buffer buffer))))
+(add-hook 'delete-frame-functions #'noonker/kill-frame-terminal)
+#+end_src
+
+** El-gpu and Pix-el
+Graphics from Emacs Lisp: =M-x el-gpu= for the 3D demo, =M-x pix-el= for the 2D framebuffer (=C-h M= there lists its keys, =S= is snake, =T= is Tetris).  Each runs in an Emacs of its own, because they can exit the process and turn off modes globally.
+#+begin_src emacs-lisp
+(defun el-gpu ()
+  "Run the el-gpu 3D demo in a separate Emacs."
+  (interactive)
+  (call-process "el-gpu" nil 0))
+
+(defun pix-el ()
+  "Run the pix-el framebuffer in a separate Emacs."
+  (interactive)
+  (call-process "pix-el" nil 0))
+#+end_src
+
 ** Kubernetes
 #+begin_src emacs-lisp
 ;; Fork with argo/cilium/virtctl/talos/helm porcelains:

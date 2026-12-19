@@ -4,6 +4,7 @@
 (define-module (noonker packages emacs)
   #:use-module ((guix licenses) #:prefix license:)
   #:use-module (guix build-system emacs)
+  #:use-module (guix download)
   #:use-module (guix gexp)
   #:use-module (guix git-download)
   #:use-module (guix packages)
@@ -167,6 +168,67 @@
       (synopsis "Colorize ERC messages per nickname")
       (description "Colorize ERC messages per nickname.")
       (license license:gpl3+))))
+
+;; The native module is upstream's release binary: building it needs Zig 0.17,
+;; newer than Guix has.  It only links against glibc.  The module has to match
+;; the Lisp, so update both hashes together.
+(define-public emacs-ghostel
+  (package
+    (name "emacs-ghostel")
+    (version "0.69.0")
+    (source
+     (origin
+       (method git-fetch)
+       (uri (git-reference
+             (url "https://github.com/dakra/ghostel")
+             (commit (string-append "v" version))))
+       (file-name (git-file-name name version))
+       (sha256
+        (base32 "01mwygyy39k6h1jj6apd2x5yxd4d83ckxknswvjgbzdawav78brv"))))
+    (build-system emacs-build-system)
+    (arguments
+     (list
+      #:tests? #f
+      #:include #~(append '("^etc/" "^ghostel-module\\.(so|version)$")
+                          %default-include)
+      #:phases
+      #~(modify-phases %standard-phases
+          ;; Chokes on an escaped quote in a docstring, and /bin/sh has to
+          ;; stay as is for remote hosts.
+          (delete 'patch-el-files)
+          ;; Flat, as on MELPA: ghostel looks for etc/ and its module next to
+          ;; ghostel.el.
+          (add-after 'unpack 'flatten
+            (lambda _
+              (for-each (lambda (file)
+                          (rename-file file (basename file)))
+                        (cons "extensions/evil-ghostel/evil-ghostel.el"
+                              (find-files "lisp" "\\.el$")))
+              (for-each delete-file-recursively
+                        '("bench" "docs" "extensions" "lisp" "test" "tools"))
+              (copy-file #$(this-package-input "ghostel-module.so")
+                         "ghostel-module.so")
+              (call-with-output-file "ghostel-module.version"
+                (lambda (port)
+                  (format port "~a~%" #$version))))))))
+    (inputs
+     `(("ghostel-module.so"
+        ,(origin
+           (method url-fetch)
+           (uri (string-append "https://github.com/dakra/ghostel/releases/download/v"
+                               version "/ghostel-module-x86_64-linux.so"))
+           (file-name (string-append "ghostel-module-" version ".so"))
+           (sha256
+            (base32 "1lwm1dvi6bv1iywjir32j2slhc7mb45k17xlk8zjrb40dr7h0859"))))))
+    (propagated-inputs
+     (list emacs-compat emacs-evil))
+    (supported-systems '("x86_64-linux"))
+    (home-page "https://github.com/dakra/ghostel")
+    (synopsis "Terminal emulator for Emacs powered by libghostty")
+    (description "Ghostel is an Emacs terminal emulator built on libghostty-vt,
+the terminal engine of Ghostty.  This package includes the evil-ghostel
+extension.")
+    (license license:gpl3+)))
 
 (define-public emacs-json-to-org-table
   (let ((commit "d1e2bf0d51a14ecb462445488e46878ae335ef42")
@@ -511,6 +573,7 @@
         emacs-d2-mode
         emacs-el-easydraw
         emacs-erc-colorize
+        emacs-ghostel
         emacs-json-to-org-table
         emacs-kubel
         emacs-mermaid-mode
