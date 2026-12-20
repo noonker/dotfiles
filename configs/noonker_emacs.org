@@ -37,6 +37,21 @@ Used to disable code that isn't suitable for work environments."
 (setenv "PAGER" "cat")
 #+end_src
 
+Shepherd starts the daemon before niri, so it doesn't know which display to use and GUI programs started from Emacs can't find the desktop.  Frames made by =emacsclient= do know, so copy it from them.
+#+begin_src emacs-lisp
+(defun noonker/adopt-display-env ()
+  "Give the daemon the new graphical frame's display variables."
+  (when (display-graphic-p)
+    (let ((frame (selected-frame)))
+      ;; A temp buffer, as `process-environment' may be local to this one.
+      (with-temp-buffer
+        (dolist (variable '("WAYLAND_DISPLAY" "DISPLAY"))
+          (when-let* ((value (getenv variable frame)))
+            (setenv variable value)))))))
+
+(add-hook 'server-after-make-frame-hook #'noonker/adopt-display-env)
+#+end_src
+
 * Interface
 ** Theme
 The faces come from the desktop theme: see =guix/channels/noonker/home/theme/emacs.el.in=.
@@ -1640,6 +1655,7 @@ A terminal emulator on Ghostty's engine: =M-x ghostel=, or =M-x ghostel-project=
 #+begin_src emacs-lisp
 (use-package ghostel
   :commands (ghostel ghostel-exec ghostel-project)
+  :hook (ghostel-mode . (lambda () (display-line-numbers-mode -1)))
   :custom
   ;; The module ships in the read-only store, so never try to download it.
   (ghostel-module-auto-install nil))
@@ -3541,7 +3557,7 @@ Not tangled: too much to read.
 
 (defun gptel-lookup (prompt)
   "Ask PROMPT and show the answer in a popup."
-  (interactive (list (read-string "Ask ChatGPT: " nil 'gptel-lookup--history)))
+  (interactive (list (read-string "Ask LLM: " nil 'gptel-lookup--history)))
   (when (string= prompt "") (user-error "A prompt is required"))
   (gptel-request prompt :callback #'noonker/gptel--show-response))
 
@@ -3579,7 +3595,7 @@ Not tangled: too much to read.
    :callback
    (lambda (response info)
      (if (not response)
-         (message "ChatGPT response failed with: %s" (plist-get info :status))
+         (message "LLM response failed with: %s" (plist-get info :status))
        (let* ((bounds (plist-get info :context))
               (beg (car bounds))
               (end (cdr bounds))
@@ -3600,7 +3616,7 @@ The original goes on the kill ring."
   (interactive
    (list (noonker/gptel--rewrite-bounds)
          (and current-prefix-arg
-              (read-string "ChatGPT Directive: "
+              (read-string "LLM directive: "
                            "You are a prose editor. Rewrite my prompt more professionally."))))
   (noonker/gptel--rewrite
    bounds
@@ -3614,35 +3630,176 @@ The original goes on the kill ring."
    bounds
    "You are an expert coder. Take the prompt at point and refactor it. Return only the code. No Commentary."))
 
-(defun noonker/init-ai ()
-  "Set up the backends.  This asks for secrets, so it isn't run at startup."
-  (interactive)
+(defun noonker/gptel-key (entry)
+  "Return a function that gets the API key in password store ENTRY.
+It asks for the key on first use, not at startup, then remembers it."
+  (let (key)
+    (lambda () (or key (setq key (password-store-get entry))))))
+
+(with-eval-after-load 'gptel
   (gptel-make-anthropic "Anthropic"
                         :stream t
-                        :key (password-store-get "Internet/anthropic"))
+                        :key (noonker/gptel-key "Internet/anthropic"))
   (gptel-make-gemini "Gemini"
-                     :key (password-store-get "Internet/gemini")
+                     :key (noonker/gptel-key "Internet/gemini")
                      :stream t)
-  (let ((chatgpt
-         (gptel-make-openai "ChatGPT"
-                            :key (password-store-get "Internet/openai")
-                            :stream t
-                            :models
-                            '((gpt-4o-mini
-                               :capabilities (media tool json url)
-                               :description "Affordable and intelligent small model for fast, lightweight tasks"
-                               :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp"))
-                              (gpt-4o
-                               :capabilities (media tool json url)
-                               :description "High-intelligence flagship model for complex, multi-step tasks"
-                               :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp"))))))
-    (unless im-at-work
-      (setq gptel-model 'gpt-4o
-            gptel-backend chatgpt))))
+  (gptel-make-openai "OpenRouter"
+                     :host "openrouter.ai"
+                     :endpoint "/api/v1/chat/completions"
+                     :key (noonker/gptel-key "Internet/openrouter-api")
+                     :stream t
+                     :models '(;; DeepSeek
+                               deepseek/deepseek-v4.1-flash-1214
+                               deepseek/deepseek-v4-pro-0813
+                               ;; Z.ai (GLM)
+                               z-ai/glm-5.4
+                               z-ai/glm-5.3
+                               z-ai/glm-5.3-flash
+                               ;; Qwen
+                               qwen/qwen4-35b-a3b
+                               qwen/qwen3.8-2.4t-a95b
+                               qwen/qwen3.8-27b
+                               ;; Moonshot (Kimi)
+                               moonshotai/kimi-k3.1-pro
+                               ;; MiniMax
+                               minimax/minimax-m3.1-flash
+                               ;; Mistral
+                               mistralai/mistral-large-4-0
+                               mistralai/mistral-5-flash
+                               mistralai/mistral-5-nano
+                               ;; Meta
+                               meta/muse-spark-open
+                               meta/muse-glimmer-1.5
+                               ;; StepFun
+                               stepfun/step-5
+                               ;; Prime Intellect
+                               prime-intellect/intellect-4))
+  (unless im-at-work
+    (setq-default gptel-backend (gptel-get-backend "OpenRouter")
+                  gptel-model 'deepseek/deepseek-v4.1-flash-1214)))
 #+end_src
 
 ** Gptel Setup
 #+begin_src emacs-lisp
+;; Helpers for the Emacs-state gptel tools defined in `use-package gptel' below.
+;; `noonker/gptel--org-capture' calls `noonker/rofi--insert-entry' and
+;; `im-at-work', both defined elsewhere in this file, at call time.
+
+(defun noonker/gptel--list-buffers (&optional pattern)
+  "Return one line per live Emacs buffer whose name matches PATTERN.
+PATTERN is a regular expression; nil or an empty string lists every buffer.
+Each line is the buffer name, major mode, file, size and whether it is modified."
+  (let ((buffers (seq-filter
+                  (lambda (buffer)
+                    (and (buffer-live-p buffer)
+                         (or (null pattern)
+                             (string-empty-p pattern)
+                             (string-match-p pattern (buffer-name buffer)))))
+                  (buffer-list))))
+    (if (null buffers)
+        (format "No buffers match %s" pattern)
+      (mapconcat
+       (lambda (buffer)
+         (with-current-buffer buffer
+           (format "%s\t%s\t%s\t%d%s"
+                   (buffer-name)
+                   (symbol-name major-mode)
+                   (if buffer-file-name (abbreviate-file-name buffer-file-name) "-")
+                   (buffer-size)
+                   (if (buffer-modified-p) "\tmodified" ""))))
+       buffers "\n"))))
+
+(defun noonker/gptel--org-todos (&optional filter)
+  "Return the TODO headlines from `org-agenda-files', one per line.
+Each line is file:line, TODO state, heading, SCHEDULED and DEADLINE dates
+and tags.  FILTER is \"open\" (the default, anything not done), \"done\"
+(DONE and other finished states) or \"all\"."
+  (require 'org)
+  (require 'org-element)
+  (let ((state (or filter "open"))
+        (rows nil))
+    (dolist (file (seq-filter (lambda (file)
+                                (and (stringp file) (file-exists-p file)))
+                              (org-agenda-files)))
+      (with-temp-buffer
+        (insert-file-contents file)
+        (delay-mode-hooks (org-mode))
+        (org-element-map (org-element-parse-buffer) 'headline
+          (lambda (headline)
+            (let ((keyword (org-element-property :todo-keyword headline))
+                  (scheduled (org-element-property :scheduled headline))
+                  (deadline (org-element-property :deadline headline))
+                  (tags (org-element-property :tags headline)))
+              (when (and keyword
+                         (pcase state
+                           ("all" t)
+                           ("done" (member keyword org-done-keywords))
+                           (_ (not (member keyword org-done-keywords)))))
+                (push (format "%s:%d\t%-9s\t%s%s%s%s"
+                              (abbreviate-file-name file)
+                              (line-number-at-pos
+                               (org-element-property :begin headline))
+                              keyword
+                              (org-element-property :raw-value headline)
+                              (if scheduled
+                                  (format "\tSCHEDULED: %s"
+                                          (org-element-property :raw-value scheduled))
+                                "")
+                              (if deadline
+                                  (format "\tDEADLINE: %s"
+                                          (org-element-property :raw-value deadline))
+                                "")
+                              (if tags (format "\t:%s:" (string-join tags ":")) ""))
+                      rows)))))))
+    (if rows
+        (string-join (nreverse rows) "\n")
+      "No matching TODO headlines.")))
+
+(defun noonker/gptel--org-capture (text &optional destination)
+  "Add a TODO with heading TEXT to the org task list.
+DESTINATION is \"today\" (the default), which files it in today.org with
+today's SCHEDULED date, or \"backlog\", which files it in backlog.org."
+  (require 'org)
+  (let* ((text (string-trim (replace-regexp-in-string "[ \t]*\n[ \t]*" " " text)))
+         (destination (or destination "today"))
+         (backlog (equal destination "backlog"))
+         (file (if backlog "backlog.org" "today.org"))
+         (heading (cond (backlog "Backlog")
+                        (im-at-work "Today")
+                        (t "Tasks")))
+         (entry (concat "\n** TODO " text
+                        (unless backlog
+                          (concat "\n   SCHEDULED: "
+                                  (format-time-string "<%Y-%m-%d %a>")))
+                        "\n")))
+    (when (string-empty-p text)
+      (user-error "A non-empty TODO text is required"))
+    (unless (member destination '("today" "backlog"))
+      (user-error "Destination has to be \"today\" or \"backlog\": %s" destination))
+    (noonker/rofi--insert-entry file heading entry)
+    (format "Added TODO to %s under \"%s\": %s" file heading text)))
+
+(defun noonker/gptel--notify (title body)
+  "Show a desktop notification with TITLE and BODY.
+Fall back to `message' if the notification can't be shown."
+  (condition-case err
+      (progn
+        (require 'notifications)
+        (if (notifications-notify :title title :body body)
+            (format "Notification sent: %s" title)
+          (message "%s: %s" title body)
+          "Could not show a notification; wrote it to *Messages* instead."))
+    (error (message "%s: %s" title body)
+           (format "Could not show a notification (%s); wrote it to *Messages* instead."
+                   (error-message-string err)))))
+
+(defun noonker/gptel--skills-prompt ()
+  "Return the text listing the skills the `Skill' tool can load, or \"\".
+The model only knows the skills named in its system prompt."
+  (if-let* ((skills (bound-and-true-p gptel-agent--skills)))
+      (concat "\n\n" (gptel-agent--skills-system-message skills))
+    ""))
+
 (use-package gptel
   :demand t
   :bind ("C-'" . gptel-send)
@@ -3653,34 +3810,6 @@ The original goes on the kill ring."
   (evil-global-set-key 'normal "gso" #'gptel)
   (evil-global-set-key 'normal "gsp" #'gptel-system-prompt)
   (evil-global-set-key 'normal "gsc" #'gptel--read-crowdsourced-prompt)
-
-  (gptel-make-tool
-   :function (lambda (url)
-               (with-current-buffer (url-retrieve-synchronously url)
-                 (goto-char (point-min)) (forward-paragraph)
-                 (let ((dom (libxml-parse-html-region (point) (point-max))))
-                   (run-at-time 0 nil #'kill-buffer (current-buffer))
-                   (with-temp-buffer
-                     (shr-insert-document dom)
-                     (buffer-substring-no-properties (point-min) (point-max))))))
-   :name "read_url"
-   :description "Fetch and read the contents of a URL"
-   :args (list '(:name "url"
-                       :type "string"
-                       :description "The URL to read"))
-   :category "web")
-
-  ;; Run a shell command
-  (gptel-make-tool
-   :function (lambda (command)
-               (shell-command-to-string command))
-   :name "run_shell_command"
-   :description "Run a shell command and return the output"
-   :args (list '(:name "command"
-                       :type "string"
-                       :description "The shell command to run"))
-   :category "shell")
-
 
   (gptel-make-tool
    :function (lambda (emailto subject body)
@@ -3702,6 +3831,7 @@ The original goes on the kill ring."
                        :type "string"
                        :description "The body of the email")
                )
+   :confirm t
    :category "web")
 
   (gptel-make-tool
@@ -3721,15 +3851,14 @@ The original goes on the kill ring."
                        :description "The text to append to the buffer."))
    :category "emacs")
 
-  ;; ;; Todo, prompt user
   (gptel-make-tool
    :function (lambda (prompt)
-               (completing-read prompt '()))
+               (read-string (concat prompt ": ")))
    :name "prompt_user"
-   :description "Prompt a user for input to make next decision"
+   :description "Ask the user a question in the minibuffer and return their answer. Use it when a decision is really theirs to make."
    :args (list '(:name "prompt"
                        :type "string"
-                       :description "The text to display in the prompt"))
+                       :description "The question to display to the user"))
    :category "emacs")
 
   ;; Update guix system config
@@ -3743,6 +3872,7 @@ The original goes on the kill ring."
    :args (list '(:name "config"
                        :type "string"
                        :description "The configuration to update. It's always laptop"))
+   :confirm t
    :category "guix")
 
   ;; Same as above, but make home
@@ -3755,95 +3885,61 @@ The original goes on the kill ring."
    :args (list '(:name "config"
                        :type "string"
                        :description "The configuration to update. It's always home"))
+   :confirm t
    :category "guix")
 
-  ;; Message buffer logging tool
+  ;; Emacs state that no shell command can see: buffers, the org task list,
+  ;; and desktop notifications.  Files, search and shell are covered by the
+  ;; gptel-agent tools (Read, Write, Edit, Grep, Glob, Bash) and by
+  ;; llm-tool-collection (view_buffer, edit_buffer).  Skills live behind the
+  ;; gptel-agent Skill tool.
   (gptel-make-tool
-   :function (lambda (text)
-               (message "%s" text)
-               (format "Message sent: %s" text))
-   :name "echo_message"
-   :description "Send a message to the *Messages* buffer"
+   :function #'noonker/gptel--list-buffers
+   :name "list_buffers"
+   :description "List the Emacs buffers currently open, one per line: name, major mode, file, size in characters, and whether it is modified. Use this before view_buffer or read so you know the buffer names. An optional regular expression filters the list."
+   :args (list '(:name "pattern"
+                       :type "string"
+                       :optional t
+                       :description "Regular expression matched against buffer names. Omit to list every buffer."))
+   :category "emacs")
+
+  (gptel-make-tool
+   :function #'noonker/gptel--org-todos
+   :name "org_todos"
+   :description "List the org-mode task headings in my agenda files (today, backlog, recurring, meetings and project files), one per line: file:line, TODO state, heading, SCHEDULED or DEADLINE date, and tags. Use this to see what I'm working on before deciding what to do next."
+   :args (list '(:name "filter"
+                       :type "string"
+                       :enum ["open" "done" "all"]
+                       :optional t
+                       :description "Which tasks to return: \"open\" (default, anything not DONE), \"done\" (DONE and other finished states), or \"all\"."))
+   :category "org")
+
+  (gptel-make-tool
+   :function #'noonker/gptel--org-capture
+   :name "org_capture"
+   :description "Add a new TODO to my org task list. It goes into today.org under the current day's heading with today's SCHEDULED date, or into backlog.org when destination is \"backlog\". Use it when I ask you to remember a task or add a TODO; don't edit the org files with Write or Edit."
    :args (list '(:name "text"
                        :type "string"
-                       :description "The text to send to the messages buffer"))
-   :category "emacs")
-
-  ;; buffer retrieval tool
-  (gptel-make-tool
-   :function (lambda (buffer)
-               (unless (buffer-live-p (get-buffer buffer))
-                 (error "Error: buffer %s is not live." buffer))
-               (with-current-buffer  buffer
-                 (buffer-substring-no-properties (point-min) (point-max))))
-   :name "read_buffer"
-   :description "Return the contents of an Emacs buffer"
-   :args (list '(:name "buffer"
+                       :description "The TODO heading text. One line; newlines are collapsed.")
+               '(:name "destination"
                        :type "string"
-                       :description "The name of the buffer whose contents are to be retrieved"))
-   :category "emacs")
-
+                       :enum ["today" "backlog"]
+                       :optional t
+                       :description "Where to put the TODO: \"today\" (default) or \"backlog\"."))
+   :confirm t
+   :category "org")
 
   (gptel-make-tool
-   :function (lambda (directory)
-               (mapconcat #'identity
-                          (directory-files directory)
-                          "\n"))
-   :name "list_directory"
-   :description "List the contents of a given directory"
-   :args (list '(:name "directory"
+   :function #'noonker/gptel--notify
+   :name "notify"
+   :description "Show a desktop notification with a title and body. Use it to ping me when a long-running task finishes or needs my attention. It also writes to the *Messages* buffer if the notification can't be shown."
+   :args (list '(:name "title"
                        :type "string"
-                       :description "The path to the directory to list"))
-   :category "filesystem")
-
-  (gptel-make-tool
-   :function (lambda (parent name)
-               (condition-case nil
-                   (progn
-                     (make-directory (expand-file-name name parent) t)
-                     (format "Directory %s created/verified in %s" name parent))
-                 (error (format "Error creating directory %s in %s" name parent))))
-   :name "make_directory"
-   :description "Create a new directory with the given name in the specified parent directory"
-   :args (list '(:name "parent"
+                       :description "The notification title.")
+               '(:name "body"
                        :type "string"
-                       :description "The parent directory where the new directory should be created, e.g. /tmp")
-               '(:name "name"
-                       :type "string"
-                       :description "The name of the new directory to create, e.g. testdir"))
-   :category "filesystem")
-
-  (gptel-make-tool
-   :function (lambda (path filename content)
-               (let ((full-path (expand-file-name filename path)))
-                 (with-temp-buffer
-                   (insert content)
-                   (write-file full-path))
-                 (format "Created file %s in %s" filename path)))
-   :name "create_file"
-   :description "Create a new file with the specified content"
-   :args (list '(:name "path"
-                       :type "string"
-                       :description "The directory where to create the file")
-               '(:name "filename"
-                       :type "string"
-                       :description "The name of the file to create")
-               '(:name "content"
-                       :type "string"
-                       :description "The content to write to the file"))
-   :category "filesystem")
-
-  (gptel-make-tool
-   :function (lambda (filepath)
-               (with-temp-buffer
-                 (insert-file-contents (expand-file-name filepath))
-                 (buffer-string)))
-   :name "read_file"
-   :description "Read and display the contents of a file"
-   :args (list '(:name "filepath"
-                       :type "string"
-                       :description "Path to the file to read.  Supports relative paths and ~."))
-   :category "filesystem"))
+                       :description "The notification body text."))
+   :category "emacs"))
 
 (use-package mcp
   :after gptel
@@ -3862,8 +3958,10 @@ The original goes on the kill ring."
 
 (use-package gptel-agent
   :config
-  (setq gptel-agent-dirs (list (expand-file-name "~/git/agents")))
-  (when (file-directory-p (car gptel-agent-dirs))
+  (setq gptel-agent-dirs (list (expand-file-name "~/git/llm/agents")))
+  (setq gptel-agent-skill-dirs (append gptel-agent-skill-dirs
+                                       (list (expand-file-name "~/git/llm/skills"))))
+  (when (seq-some #'file-directory-p gptel-agent-dirs)
     (gptel-agent-update)))
 
 (defun noonker/dev-agent-mcp-restart ()
@@ -3882,6 +3980,11 @@ The original goes on the kill ring."
   ((claude-agent-acp . "npm install -g @agentclientprotocol/claude-agent-acp"))
   :config
   (setq agent-shell-preferred-agent-config (agent-shell-anthropic-make-claude-code-config))
+  ;; Antigravity: M-x agent-shell-antigravity-start-agent.  agent-shell's default
+  ;; command is for an older server.  antigravity-cli is in (noonker packages
+  ;; antigravity).
+  (setq agent-shell-antigravity-acp-command
+        '("antigravity-cli" "acp" "--process-per-session"))
   ;; evil-collection binds normal-state RET in `shell-maker-mode-map' straight
   ;; to `shell-maker-submit', which skips agent-shell's busy check.  Submitting
   ;; mid-turn that way commits the input as read-only text and never prints a
@@ -3937,15 +4040,99 @@ The original goes on the kill ring."
 #+begin_src emacs-lisp
 (defvar noonker/voice-ai-buffer "*automagic*")
 
+(defun noonker/gptel-automagic-prompt ()
+  "Return the `automagic' system prompt: the default directive and the skills."
+  (concat (or (alist-get 'default gptel-directives)
+              "You are a helpful assistant.")
+          (noonker/gptel--skills-prompt)))
+
 ;; Just create the buffer right away
 (gptel-make-preset 'automagic
                    :description "A preset for general usefulness" ;for your reference
+                   :system #'noonker/gptel-automagic-prompt
                    :tools '("WebFetch" "WebSearch"
-                            "Agent"
+                            "Skill" "Agent"
                             )) ;gptel tools or tool names
 
+;; Development presets
+(defvar noonker/gptel-dev-prompt
+  "You are an expert software developer. Be direct and terse. You are an agent with tools, working in the project that contains the current directory. When asked for a change, make it: start calling tools right away and keep going until it is done and checked. Don't reply with instructions or sample code for the user to apply. Never ask for anything you can find yourself, such as file contents, current definitions or latest versions: look in the project, run commands or search the web. Treat \"can you...\" as a request to do it. When a detail is open, pick the sensible option and say which. Only ask first when the choice is really the user's or the action is destructive. If the request is only a question, answer it without changing files. Find the relevant code with Glob and Grep, and Read a file before changing it. Prefer editing existing code with Edit over rewriting it. Check your changes with the project's tests or build when it has them. When running shell commands, explain what you're doing and why. No unnecessary commentary. Emacs-only tools: list_buffers lists open buffers and view_buffer reads one; org_todos and org_capture read my org task list and add TODOs to it, so don't edit the org files directly; notify pings my desktop; Skill loads a skill when one matches the task; prompt_user asks me a question when a decision is really mine.")
+
+(defun noonker/gptel-dev-prompt ()
+  "Return the `dev' system prompt, listing the sub-agents loaded now.
+The skills the Skill tool can load are listed too."
+  (concat
+   noonker/gptel-dev-prompt
+   "\n\nDo small tasks yourself. Use the Agent tool for broad searches, for self-contained parts of a larger job, and for work that matches a specialist below. An agent can't see this conversation, so put all the context it needs in its prompt, and check its results. The agents are:\n"
+   (mapconcat (lambda (agent)
+                (format "- %s: %s" (car agent)
+                        (string-trim (or (plist-get (cdr agent) :description) ""))))
+              (assoc-delete-all "gptel-agent" (copy-sequence gptel-agent--agents))
+              "\n")
+   (noonker/gptel--skills-prompt)))
+
+(gptel-make-preset 'dev
+                   :description "General development: edit code, shell, web research"
+                   :model 'deepseek/deepseek-v4.1-flash-1214
+                   :backend "OpenRouter"
+                   :system #'noonker/gptel-dev-prompt
+                   :tools '("Read" "Glob" "Grep" "Edit" "Insert" "Write" "Mkdir"
+                            "Bash" "Eval" "Diagnostics" "TodoWrite" "list_buffers"
+                            "Skill" "org_todos" "org_capture" "notify" "prompt_user"
+                            "WebSearch" "WebFetch" "Agent"))
+
+(defun noonker/gptel-dev-defaults ()
+  "Start new chat buffers in the project root with the `dev' preset.
+It is set per buffer because `gptel-request' uses the global tools and
+system prompt, and commands like `gptel-lookup' shouldn't get these."
+  (unless (or (not gptel-mode)
+              im-at-work
+              buffer-file-name          ; a saved chat has its own settings
+              (string= (buffer-name) noonker/voice-ai-buffer))
+    (when-let* ((project (project-current)))
+      (setq default-directory (project-root project)))
+    (gptel--apply-preset
+     'dev (lambda (sym val) (set (make-local-variable sym) val)))))
+
+(add-hook 'gptel-mode-hook #'noonker/gptel-dev-defaults)
+
+(gptel-make-preset 'review
+                   :description "Code review: read-only, no mutations"
+                   :model 'z-ai/glm-5.4
+                   :backend "OpenRouter"
+                   :system "You are a senior code reviewer. Read code carefully before commenting. Focus on correctness, security, and maintainability — in that order. Be specific: cite file and line. Distinguish must-fix from nice-to-have. No praise, no filler."
+                   :tools '("Read" "Glob" "Grep" "Bash" "list_buffers"))
+
+(defun noonker/gptel-research-prompt ()
+  "Return the `research' system prompt, listing the skills loaded now."
+  (concat
+   "You are a technical research assistant. Search broadly, synthesize findings, cite sources. Distinguish confirmed solutions from speculation. Note version-specific caveats."
+   (noonker/gptel--skills-prompt)))
+
+(gptel-make-preset 'research
+                   :description "Technical research: web-grounded, no file writes"
+                   :model 'deepseek/deepseek-v4.1-flash-1214
+                   :backend "OpenRouter"
+                   :system #'noonker/gptel-research-prompt
+                   :tools '("WebSearch" "WebFetch" "Skill"))
+
+(gptel-make-preset 'debug
+                   :description "Debugging: shell-heavy, reasoning-focused"
+                   :model 'deepseek/deepseek-v4-pro-0813
+                   :backend "OpenRouter"
+                   :system "You are a debugging specialist. Reproduce first, hypothesize second, verify third. Run the smallest possible command that tests each hypothesis. Show raw output. Identify root cause, not just symptoms."
+                   :tools '("Bash" "Read" "Glob" "Grep" "list_buffers"
+                            "append_to_buffer"))
+
+(gptel-make-preset 'security
+                   :description "Security research: web lookup + shell analysis"
+                   :model 'deepseek/deepseek-v4-pro-0813
+                   :backend "OpenRouter"
+                   :system "You are a security researcher. Think like an attacker to reason like a defender. Look up CVEs, check advisories, run static analysis tools. Flag vulnerabilities with severity, affected component, and reproduction steps."
+                   :tools '("WebSearch" "WebFetch" "Bash" "Read" "Glob" "Grep"))
+
 (require 'warnings)
-;; The backend isn't chosen until `noonker/init-ai', which needs secrets.
+;; No default backend is chosen at work.
 (let ((warning-suppress-types (cons '(gptel) warning-suppress-types))
       (warning-suppress-log-types (cons '(gptel) warning-suppress-log-types)))
   (gptel noonker/voice-ai-buffer))
@@ -3964,7 +4151,8 @@ This does nothing in any other buffer."
   (interactive)
   (if (string= (buffer-name) noonker/voice-ai-buffer)
       (progn
-        (gptel--read-apply-preset 'automagic)
+        (gptel--apply-preset
+         'automagic (lambda (sym val) (set (make-local-variable sym) val)))
         (goto-char (point-max))
         (gptel-send)
         )

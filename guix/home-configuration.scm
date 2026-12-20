@@ -13,6 +13,7 @@
 ;; form out of scope.
 
 (use-modules (gnu home)
+             (noonker home antigravity)
              (noonker home emacs)
              (noonker home hydroxide)
              (noonker home ollama)
@@ -37,6 +38,7 @@
              (noonker packages saleae-logic)
              (noonker packages audiothing)
              (noonker packages bitwig)
+             (noonker packages antigravity)
              (noonker packages bliss)
              (noonker packages grandorgue)
              (noonker packages ghidra)
@@ -117,6 +119,9 @@
          audiothing-plugin-manager
          ;; Bitwig Studio .deb from ~/Documents, (noonker packages bitwig).
          bitwig-studio
+         ;; Antigravity Electron app, and its CLI for agent-shell,
+         ;; (noonker packages antigravity).
+         antigravity antigravity-cli
          ;; github.com/noonker/bliss and emacs-bliss, pinned in (noonker packages bliss).
          bliss emacs-bliss
          ;; Carla 2.6 with a 3 min plugin-scan timeout (Omnisphere needs ~30 s).
@@ -137,8 +142,8 @@
 					"blueman"
 					"brightnessctl"
 					"cliphist"
+					"cool-retro-term"  ;terminal for when Emacs is down
 					"darkman"
-					"foot"             ;terminal for when Emacs is down
 					"grim"
 					"network-manager-applet"
 					"niri"
@@ -187,6 +192,7 @@
 					"libtool"
 					"make"
 					"pkg-config"
+					"patchelf"
 
 					;; Programming
 					"git"
@@ -300,6 +306,7 @@
 					;; Radio / SDR
 					"gnuradio"
 					"gr-osmosdr"
+					"gqrx"
 					;; Needed to build gr-bladeRF
 					"boost"
 					"glib:bin"
@@ -353,6 +360,9 @@
 					"ffmpeg"
 					"imagemagick"
 					"mpv"
+					"normalize"
+					"obs"
+					"vlc"
 					"yt-dlp"
 
 					;; Creative
@@ -370,6 +380,7 @@
 					"bind:utils"
 					"bluez"
 					"openssh"
+					"wireguard-tools"
 
 					;; Containers
 					"distrobox"
@@ -420,6 +431,16 @@
 
 					;; Communication
 					"signal-desktop"
+
+					;; File sharing
+					"nicotine+"
+					"qbittorrent"
+
+					;; Games
+					"steam"
+
+					;; Phones
+					"adb"
 
 					;; VPN
 					"proton-vpn-cli"
@@ -495,6 +516,11 @@
                                    (lambda (name)
                                      (file-exists? (string-append root "/" name
                                                                   "/SKILL.md")))))))
+   ;; The same skills, for Antigravity.
+   (simple-service 'my-antigravity-skills
+                   home-files-service-type
+                   `((".gemini/config/skills.json"
+                      ,(antigravity-skills-file "/home/person/git/llm/skills"))))
    (service home-git-repos-service-type
          (home-git-repos-configuration
           (directory "~/git")

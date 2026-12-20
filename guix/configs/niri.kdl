@@ -137,7 +137,7 @@ binds {
     // Terminal / Apps
     Mod+Return { spawn "emacsclient" "-c"; }
     // Works without the Emacs daemon.
-    Mod+Shift+Return { spawn "foot"; }
+    Mod+Shift+Return { spawn "cool-retro-term"; }
     Mod+Backslash { spawn "firefox"; }
 
     // Password Store
