@@ -8,6 +8,8 @@ spawn-at-startup "deck-notify"
 spawn-at-startup "emacsclient" "-c"
 spawn-at-startup "wl-paste" "--watch" "cliphist" "store"
 spawn-at-startup "waybar"
+// Tray icon and alerts for the guix-mon system service; the binary comes from there.
+spawn-at-startup "guix-mon" "tray"
 spawn-at-startup "udiskie" "--automount" "--notify" "--no-tray"
 // No xwayland-satellite here: niri (25.08+) starts its own on demand on :0.
 // A second one ran its own X server on :1 and fought over the clipboard.

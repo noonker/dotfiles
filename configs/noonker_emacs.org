@@ -2948,7 +2948,12 @@ entry."
               ("w" . elfeed-eww-open)
               ("f" . elfeed-firefox-open)
               ("o" . elfeed-org-open)
-              ("d" . elfeed-youtube-dl)))
+              ("d" . elfeed-youtube-dl))
+  :config
+  ;; Show more than the default 500 entries in the search buffer.
+  ;; nil disables truncation entirely.  Set globally (not buffer-local)
+  ;; so the value survives changing the filter.
+  (setq elfeed-search-max-entries 10000))
 
 (use-package elfeed-tube
   :after elfeed

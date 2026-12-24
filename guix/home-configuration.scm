@@ -20,6 +20,7 @@
              (noonker home borgmatic)
              (noonker home theme)
              (noonker home pw-autoconnect)
+             ;; (noonker home gnunet)
              (noonker home norns-lid)
              (noonker home git-repos)
              ;; ~/git/norns-guix (on the load path via the Makefile)
@@ -42,6 +43,7 @@
              (noonker packages bliss)
              (noonker packages grandorgue)
              (noonker packages ghidra)
+             (noonker packages hydroxide)
              (noonker packages ollama)
              (gnu packages)
              (gnu services)
@@ -135,7 +137,9 @@
          ;; Emacs graphics demos, built from ~/Documents, (noonker packages el-gpu).
          el-gpu
          ;; Upstream release, Vulkan on the iGPU, (noonker packages ollama).
-         ollama-bin)
+         ollama-bin
+         ;; v0.2.33 from Codeberg; adds CAPTCHA/human-verification support.
+         hydroxide)
    %my-emacs-packages
    (specifications->packages (list
 					;; Niri / Wayland
@@ -432,7 +436,8 @@
 					;; Communication
 					"signal-desktop"
 
-					;; File sharing
+					;; File sharing / P2P
+					;; "gnunet"
 					"nicotine+"
 					"qbittorrent"
 
@@ -444,9 +449,6 @@
 
 					;; VPN
 					"proton-vpn-cli"
-
-					;; Services
-					"hydroxide"
 
 					;; Local AI
 					"whisper-cpp"    ;backend for emacs-whisper-el
@@ -468,6 +470,7 @@
    (service home-pipewire-service-type pipewire-config)
    (service home-dbus-service-type)
    emacs-daemon-service
+   ;; gnunet-daemon-service
    hydroxide-daemon-service
    ollama-daemon-service
    pw-autoconnect-daemon-service
@@ -549,6 +552,7 @@
 	      ("guix/channels.scm" ,(local-file (dotfile "guix/configs/guix_channels")))
 	      ("xdg-desktop-portal/portals.conf" ,(local-file (dotfile "guix/configs/portals.conf")))
 	      ("SuperCollider/startup.scd" ,(local-file (dotfile "guix/configs/supercollider-startup.scd")))
+	      ;; ("gnunet.conf"              ,(local-file (dotfile "guix/configs/gnunet.conf")))
 	      ("borgmatic/config.yaml"    ,(local-file (dotfile "guix/configs/borgmatic.yaml")))
 	      ))
    ;; Expose sc3-plugins to scsynth/sclang by symlinking the package's

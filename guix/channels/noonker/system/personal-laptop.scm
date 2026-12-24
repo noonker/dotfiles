@@ -28,6 +28,9 @@
   #:use-module (noonker packages picotool)
   #:use-module (noonker packages saleae-logic)
 
+  ;; ~/git/guix-mon (on the load path via the Makefile)
+  #:use-module (guix-mon)
+
   ;; Nongnu (shhh.....)
    #:use-module (nongnu packages linux)
    #:use-module (nongnu system linux-initrd)
@@ -201,6 +204,11 @@
                     (subuids (list (subid-range (name "person"))))
                     (subgids (list (subid-range (name "person"))))))
           (service boltd-service-type)
+	  ;; Learns what programs normally do and alerts on what is new.
+	  ;; The tray half is started by niri.
+	  (service guix-mon-service-type
+		   (guix-mon-configuration
+		    (user "person")))
 	  ;; Disable when travelling. Bluetooth on hostile networks
 	  ;; (e.g. cons) is an unnecessary attack surface.
 	  (service bluetooth-service-type

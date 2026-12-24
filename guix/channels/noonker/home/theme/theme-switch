@@ -71,5 +71,5 @@ if [ "$mode" != "$previous" ] && [ ! -e "$state_dir/quiet" ]; then
 fi
 
 # Last, since a busy Emacs can take seconds, and everything else has to beat the delay.
-timeout 5 emacsclient -e "(unless (bound-and-true-p im-at-work) (load \"$current/emacs.el\" nil t))" >/dev/null 2>&1
+timeout 5 emacsclient --socket-name "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/emacs/server" -e "(unless (bound-and-true-p im-at-work) (load \"$current/emacs.el\" nil t))" >/dev/null 2>&1
 exit 0
